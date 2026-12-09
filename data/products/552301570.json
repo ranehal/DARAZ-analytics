@@ -10,7 +10,7 @@
     "unit": "bag",
     "unit_qty": 5.0,
     "created_at": "2026-08-10 20:27:51",
-    "updated_at": "2026-10-27 01:25:17"
+    "updated_at": "2026-12-09 03:55:36"
   },
   "history": [
     {
@@ -602,6 +602,16 @@
       "sold_cnt": null,
       "in_stock": 1,
       "scraped_at": "2026-10-27 01:25:17"
+    },
+    {
+      "price": 2138.0,
+      "original": 4860.0,
+      "discount": 56.0,
+      "rating": 5.0,
+      "review_cnt": 1,
+      "sold_cnt": null,
+      "in_stock": 1,
+      "scraped_at": "2026-12-09 03:55:36"
     }
   ],
   "unit_history": [
@@ -899,14 +909,19 @@
       "scraped_at": "2026-10-27 01:25:17",
       "unit_price": 463.4,
       "unit": "bag"
+    },
+    {
+      "scraped_at": "2026-12-09 03:55:36",
+      "unit_price": 427.6,
+      "unit": "bag"
     }
   ],
   "stats": {
     "min_price": 2098.0,
     "max_price": 2317.0,
-    "avg_price": 2133.605504587156,
-    "data_points": 109,
+    "avg_price": 2133.6454545454544,
+    "data_points": 110,
     "first_seen": "2026-08-10 20:27:51",
-    "last_seen": "2026-10-27 01:25:17"
+    "last_seen": "2026-12-09 03:55:36"
   }
 }
