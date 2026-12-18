@@ -10,7 +10,7 @@
     "unit": "m",
     "unit_qty": 30.0,
     "created_at": "2026-08-02 21:28:05",
-    "updated_at": "2026-12-17 23:47:38"
+    "updated_at": "2026-12-18 22:35:13"
   },
   "history": [
     {
@@ -712,6 +712,16 @@
       "sold_cnt": null,
       "in_stock": 1,
       "scraped_at": "2026-12-17 23:47:38"
+    },
+    {
+      "price": 2190.0,
+      "original": 3500.0,
+      "discount": 37.0,
+      "rating": null,
+      "review_cnt": null,
+      "sold_cnt": null,
+      "in_stock": 1,
+      "scraped_at": "2026-12-18 22:35:13"
     }
   ],
   "unit_history": [
@@ -1064,14 +1074,19 @@
       "scraped_at": "2026-12-17 23:47:38",
       "unit_price": 73.0,
       "unit": "m"
+    },
+    {
+      "scraped_at": "2026-12-18 22:35:13",
+      "unit_price": 73.0,
+      "unit": "m"
     }
   ],
   "stats": {
     "min_price": 2190.0,
     "max_price": 2450.0,
-    "avg_price": 2312.479381443299,
-    "data_points": 97,
+    "avg_price": 2311.2295918367345,
+    "data_points": 98,
     "first_seen": "2026-08-02 21:28:05",
-    "last_seen": "2026-12-17 23:47:38"
+    "last_seen": "2026-12-18 22:35:13"
   }
 }
