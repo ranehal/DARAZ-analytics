@@ -1,6 +1,8 @@
 """Database layer — SQLite price history store (CamelCamelCamel style)."""
 import sqlite3, contextlib, os
 
+from price_rules import low_sql
+
 DB_PATH = os.path.join(os.path.dirname(__file__), "daraz_prices.db")
 
 SCHEMA = """
@@ -159,7 +161,7 @@ def get_products(category_id=None, limit=0, offset=0, search=None, alltime_low=F
         """
         
         if alltime_low:
-            sql += " AND ph.price <= (stats.min_price * 1.02) " if where_sql else " WHERE ph.price <= (stats.min_price * 1.02) "
+            sql += (" AND " if where_sql else " WHERE ") + low_sql("ph.price", "stats.min_price", "stats.max_price")
 
         sql += " ORDER BY ph.scraped_at DESC "
         if limit and limit > 0:
@@ -211,7 +213,7 @@ def get_price_stats(item_id):
 
 def get_dashboard_stats():
     with get_conn() as conn:
-        alltime_low_cnt = conn.execute("""
+        alltime_low_cnt = conn.execute(f"""
             SELECT COUNT(DISTINCT p.id)
             FROM products p
             JOIN (
@@ -219,9 +221,9 @@ def get_dashboard_stats():
                 WHERE id IN (SELECT MAX(id) FROM price_history GROUP BY product_id)
             ) ph ON ph.product_id = p.id
             JOIN (
-                SELECT product_id, MIN(price) as min_price FROM price_history GROUP BY product_id
+                SELECT product_id, MIN(price) as min_price, MAX(price) as max_price FROM price_history GROUP BY product_id
             ) stats ON stats.product_id = p.id
-            WHERE ph.price <= (stats.min_price * 1.02)
+            WHERE {low_sql("ph.price", "stats.min_price", "stats.max_price")}
         """).fetchone()[0]
 
         return {

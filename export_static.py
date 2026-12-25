@@ -1,6 +1,7 @@
 """Export SQLite database to static JSON files for GitHub Pages hosting."""
 import os, json
 import db
+from price_rules import summarise_rows
 
 def export():
     db.init_db()
@@ -26,6 +27,11 @@ def export():
 
     # 3. Products
     products = db.get_products()
+    with db.get_conn() as conn:
+        summary = summarise_rows(tuple(r) for r in conn.execute(
+            "SELECT product_id, scraped_at, price FROM price_history ORDER BY product_id, scraped_at"))
+    for p in products:
+        p.update(summary.get(p["id"], {}))
     for p in products:
         p["unit_price"] = None
         p["unit_str"] = None
@@ -35,7 +41,7 @@ def export():
             p["unit_str"] = f"৳{round(u_price, 2)} / {p['unit']}"
 
     with open("data/products.json", "w", encoding="utf-8") as f:
-        json.dump(products, f, indent=2)
+        json.dump(products, f, separators=(",", ":"))
 
     # 4. Campaigns & Flash Sales
     with open("data/campaigns.json", "w", encoding="utf-8") as f:

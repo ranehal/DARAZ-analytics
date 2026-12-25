@@ -779,7 +779,7 @@
         prods = allProductsCache.filter(p => {
           if (catId && p.category_id !== catId) return false;
           if (search && !(p.name || '').toLowerCase().includes(search.toLowerCase())) return false;
-          if (isAllTimeLow && !(p.min_price && p.price <= p.min_price * 1.02)) return false;
+          if (isAllTimeLow && !isRealLow(p)) return false;
           return true;
         });
       }
@@ -792,7 +792,7 @@
 
       const shown = prods.slice(0, GRID_LIMIT);
       grid.innerHTML = shown.map(p => {
-        const isMin = p.min_price && p.price <= p.min_price * 1.02;
+        const isMin = isRealLow(p);
         return `
           <div class="product-card" onclick="showProductHistory('${p.item_id}')">
             <div class="img-container">
@@ -874,6 +874,12 @@
     }
 
     // ── Product detail modal ────────────────────────────────────────────────
+    // A real low: once at least 3% and 1 taka higher. A price that never changed is not a low.
+    function isRealLow(p) {
+      return p.in_stock !== 0 && p.price > 0 && p.min_price > 0 && p.max_price >= p.min_price * 1.03
+        && p.max_price - p.min_price >= 1 && p.price <= p.min_price * 1.005;
+    }
+
     async function showProductHistory(itemId) {
       const data = await apiFetch('/api/product/' + itemId, 'data/products/' + itemId + '.json');
       if (!data || !data.history || !data.history.length) { toast('No history for this product'); return; }
@@ -901,10 +907,10 @@
       const labels = history.map(h => (h.scraped_at || '').split(' ')[0]);
       const datasets = [{
         label: 'Price (৳)', data: history.map(h => h.price),
-        borderColor: '#ff6b00', backgroundColor: 'rgba(255,107,0,0.12)', borderWidth: 3, fill: true, tension: 0.35, pointRadius: 2
+        borderColor: '#ff6b00', backgroundColor: 'rgba(255,107,0,0.12)', borderWidth: 3, fill: true, stepped: true, pointRadius: 2
       }];
       if (unitPrices.length) {
-        datasets.push({ label: 'Unit Price (৳/' + p.unit + ')', data: unitPrices, borderColor: '#00f2fe', borderWidth: 2, borderDash: [4,4], yAxisID: 'y1', pointRadius: 0, tension: 0.35 });
+        datasets.push({ label: 'Unit Price (৳/' + p.unit + ')', data: unitPrices, borderColor: '#00f2fe', borderWidth: 2, borderDash: [4,4], yAxisID: 'y1', pointRadius: 0, stepped: true });
       }
 
       priceChart = new Chart(ctx, {
@@ -921,5 +927,6 @@
       });
     }
   </script>
+<script src="god-kit.js?v=202612251958" data-store="daraz" defer></script>
 </body>
 </html>
