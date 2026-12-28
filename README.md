@@ -5,9 +5,33 @@ campaign/fest tracker for Daraz Bangladesh.
 
 ---
 
-## 🌐 Dashboard & Live Preview
+<!-- launch -->
+## 🎬 Launch film
 
-![Dashboard Preview](screenshots/dashboard.png)
+<p align="center">
+  <a href=".github/media/launch.mp4"><img src=".github/media/launch.gif" width="100%" alt="DarazPulse launch film, silent preview. Select it to open the full film with sound."></a>
+</p>
+
+<p align="center">
+  <b><a href="https://ranehal.github.io/DARAZ-analytics/">Open the live dashboard</a></b> ·
+  <a href=".github/media/launch.mp4">Watch the full film with sound</a> (1080p, 20 s) ·
+  <a href=".github/media/SPEC.md">Read the film spec</a>
+</p>
+
+A split-flap departures board. The camera never moves; everything on screen is a flap, photos included.
+
+## 🌐 The dashboard
+
+<table>
+  <tr>
+    <td width="76%"><a href="https://ranehal.github.io/DARAZ-analytics/"><img src=".github/media/launch-desktop.jpg" alt="DarazPulse on a desktop screen"></a></td>
+    <td width="24%"><a href="https://ranehal.github.io/DARAZ-analytics/"><img src=".github/media/launch-phone.jpg" alt="DarazPulse on a phone"></a></td>
+  </tr>
+</table>
+
+A dark departures board with orange for today's price. It adapts to desktop, tablet and phone.
+
+In the data behind the film (4 June 2026 to 26 December 2026): **27,862** products, **6,752** with a price that moved, **772** at a real low. A price counts as a low only if it has been at least 3% and ৳1 higher before.
 
 ---
 
