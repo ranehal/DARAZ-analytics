@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
   <style>
     :root {
       color-scheme: dark;
@@ -325,6 +325,22 @@
     .modal-link { display: inline-flex; align-items: center; gap: 0.4rem; margin-top: 1.1rem; color: var(--cyan); font-size: var(--fs-sm); font-weight: 600; align-self: flex-start; border-radius: 6px; }
     .modal-link:hover { text-decoration: underline; }
 
+    /* One card, two layouts: html[data-layout=list] turns it into a row */
+    [hidden] { display: none !important; }
+    .seg { display: flex; margin-left: auto; } .seg .btn { border-radius: 0; } .seg .btn:first-child { border-radius: var(--r-ctl) 0 0 var(--r-ctl); } .seg .btn:last-child { border-radius: 0 var(--r-ctl) var(--r-ctl) 0; border-left: 0; }
+    .product-card { content-visibility: auto; contain-intrinsic-size: auto 300px; }
+    .badge-chg { position: absolute; top: 8px; right: 8px; z-index: 1; border-radius: 3px; padding: 0.15rem 0.42rem; font: 700 var(--fs-xs)/1.35 var(--mono); background: #1c3a1a; color: #a9f0a4; } .badge-chg.up { background: #4a1712; color: #ffb5a6; }
+    .prod-note { font-size: var(--fs-xs); color: var(--muted); margin-top: 0.35rem; }
+    [data-layout=list] .products-grid { grid-template-columns: 1fr; gap: 0.5rem; }
+    [data-layout=list] .products-grid:empty { -webkit-mask-size: 100% 76px; mask-size: 100% 76px; }
+    [data-layout=list] .product-card { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; contain-intrinsic-size: auto 76px; min-height: 76px; }
+    [data-layout=list] .img-container { height: 76px; padding: 4px; } [data-layout=list] .badge-low, [data-layout=list] .badge-unit { display: none; }
+    [data-layout=list] .badge-chg { position: static; order: 9; } [data-layout=list] .img-container .badge-chg { display: none; }
+    [data-layout=list] .prod-body { flex-direction: row; align-items: center; gap: 1rem; padding: 0.5rem 0.85rem; } [data-layout=list] .prod-body > div:first-child { flex: 1; min-width: 0; }
+    [data-layout=list] .prod-title { min-height: 0; margin: 0; } [data-layout=list] .prod-body > div:last-child { text-align: right; flex: none; } [data-layout=list] .prod-meta { justify-content: flex-end; }
+    .row-chg { display: none; } [data-layout=list] .row-chg { display: inline; font: 700 var(--fs-sm)/1.3 var(--mono); color: #a9f0a4; } [data-layout=list] .row-chg.up { color: #ffb5a6; }
+    @media (max-width: 820px) { [data-layout=list] .prod-body { gap: 0.6rem; } .seg { margin-left: 0; flex: 1; } .seg .btn { flex: 1; } }
+
     @media (max-width: 1280px) { .header-actions .btn { padding: 0 0.75rem; } }
     @media (max-width: 1100px) { .stats-ribbon { grid-template-columns: repeat(3, 1fr); } }
     @media (max-width: 820px) {
@@ -373,7 +389,7 @@
     }
   </style>
 <link data-skin rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Big+Shoulders+Display:wght@800;900&family=Chivo+Mono:wght@500;700&display=swap">
-<link data-skin rel="stylesheet" href="skin.css?v=202612280857">
+<link data-skin rel="stylesheet" href="skin.css?v=202612280902">
 </head>
 <body>
   <header>
@@ -389,7 +405,7 @@
     <div class="header-actions">
       <button class="btn" id="btnAlltimeLow">🔥 All-Time Lows</button>
       <button class="btn" id="btnExport">⬇️ Export CSV</button>
-      <button class="btn btn-primary" id="btnScrape">⚡ Live Scrape</button>
+      <button class="btn btn-primary" id="btnScrape" hidden>⚡ Live Scrape</button>
     </div>
   </header>
 
@@ -441,7 +457,7 @@
           <div class="section-title">📉 Biggest Price Drops</div>
           <button class="btn" onclick="switchView('deals')">View all →</button>
         </div>
-        <div class="rank-list" id="overviewDrops"></div>
+        <div class="products-grid" id="overviewDrops"></div>
       </div>
 
       <!-- Flash Sales -->
@@ -463,8 +479,9 @@
           <button class="btn" id="tabDiscounts" onclick="setDealTab('discounts')">💸 Top Discounts</button>
           <button class="btn" id="tabSellers" onclick="setDealTab('sellers')">🏆 Best Sellers</button>
           <button class="btn" id="tabMovers" onclick="setDealTab('movers')">📈 7-Day Movers</button>
+          <div class="seg" role="group" aria-label="Layout"><button class="btn" type="button" data-layout="grid">▦ Grid</button><button class="btn" type="button" data-layout="list">☰ List</button></div>
         </div>
-        <div class="rank-list" id="dealsList"></div>
+        <div class="products-grid" id="dealsList"></div>
       </div>
 
       <!-- Analytics -->
@@ -485,10 +502,13 @@
             <option value="discount_desc">Discount: High → Low</option>
             <option value="rating_desc">Rating: High → Low</option>
           </select>
-          <button class="btn" id="btnAlltimeLow2" onclick="toggleLow()">🔥 All-Time Lows</button>
+          <button class="btn" id="btnAlltimeLow2">🔥 All-Time Lows</button>
+          <button class="btn" id="btnRecent" title="Only items the shop still listed in the last 3 days of tracking">🕒 Listed now</button>
           <span class="section-sub" id="productCount"></span>
+          <div class="seg" role="group" aria-label="Layout"><button class="btn" type="button" data-layout="grid">▦ Grid</button><button class="btn" type="button" data-layout="list">☰ List</button></div>
         </div>
         <div class="products-grid" id="productsGrid"></div>
+        <div id="gridEnd"></div>
       </div>
     </main>
   </div>
@@ -524,7 +544,28 @@
     let dealTab = 'drops';
     let campaignsCache = null;
 
-    const GRID_LIMIT = 400;
+    const PAGE = 60;
+    const LOCAL = /^(localhost|127\.)/.test(location.hostname); // only app.py answers /api/…; the public page reads the files directly
+    let recentOnly = false;
+    let current = [];   // the filtered products, in the order on screen
+    let drawn = 0;
+    let newestDay = '';
+    const TEXT = new DOMParser();
+    /** Shop names arrive with HTML codes in them ("&amp;"); turn them into text, then make them safe to insert. */
+    function esc(v) {
+      let s = String(v ?? '');
+      if (s.includes('&')) s = TEXT.parseFromString(s, 'text/html').documentElement.textContent;
+      return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+    const photo = u => window.GodKit ? GodKit.small(u) : u;
+    const noPhoto = u => window.GodKit ? GodKit.hidden(u) : !u;
+    const taka = v => '৳' + Number(v || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+
+    function setLayout(l) {
+      document.documentElement.dataset.layout = l;
+      try { localStorage.setItem('daraz:layout', l); } catch (e) {}
+      document.querySelectorAll('[data-layout].btn').forEach(b => { b.classList.toggle('active', b.dataset.layout === l); b.setAttribute('aria-pressed', b.dataset.layout === l); });
+    }
 
     function fmt(n) { return (n ?? 0).toLocaleString('en-US'); }
     function searchValue() { return document.getElementById('searchInput').value; }
@@ -539,7 +580,7 @@
     }
 
     async function apiFetch(url, staticUrl) {
-      try { const r = await fetch(url); if (r.ok) return await r.json(); } catch(e) {}
+      if (LOCAL) try { const r = await fetch(url); if (r.ok) return await r.json(); } catch(e) {}
       if (staticUrl) {
         try { const r2 = await fetch(staticUrl); if (r2.ok) return await r2.json(); } catch(e) {}
       }
@@ -558,6 +599,16 @@
 
     // ── Init ────────────────────────────────────────────────────────────────
     document.addEventListener('DOMContentLoaded', () => {
+      let saved = 'grid'; try { saved = localStorage.getItem('daraz:layout') || 'grid'; } catch (e) {}
+      setLayout(saved);
+      document.querySelectorAll('[data-layout].btn').forEach(b => b.onclick = () => setLayout(b.dataset.layout));
+      document.getElementById('btnScrape').hidden = !LOCAL;
+      document.getElementById('btnRecent').onclick = e => { recentOnly = !recentOnly; e.currentTarget.classList.toggle('active', recentOnly); loadProducts(currentCategory, searchValue()); };
+      // One listener for every card: click or Enter opens the price graph, the arrows there follow the order on screen
+      document.addEventListener('click', openCard);
+      document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches && e.target.matches('[data-item]')) openCard(e); });
+      new IntersectionObserver(s => { if (s[0].isIntersecting) drawMore(); }, { rootMargin: '900px' }).observe(document.getElementById('gridEnd'));
+      document.addEventListener('godkit:pictures', () => { if (allProductsCache) loadProducts(currentCategory, searchValue()); });
       loadStats();
       loadCategories();
       loadOverview();
@@ -565,12 +616,12 @@
 
       document.getElementById('searchInput').addEventListener('input', e => {
         clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => loadProducts(currentCategory, e.target.value), 220);
+        searchTimer = setTimeout(() => { if (e.target.value && !document.getElementById('view-products').classList.contains('active')) switchView('products'); loadProducts(currentCategory, e.target.value); }, 220);
       });
 
-      document.getElementById('btnAlltimeLow').addEventListener('click', toggleLow);
+      document.getElementById('btnAlltimeLow').addEventListener('click', () => { switchView('products'); toggleLow(); });
       document.getElementById('btnAlltimeLow2').addEventListener('click', toggleLow);
-      document.getElementById('btnExport').addEventListener('click', () => window.open('/api/export.csv', '_blank'));
+      document.getElementById('btnExport').addEventListener('click', exportCsv);
 
       document.getElementById('btnScrape').addEventListener('click', async () => {
         const btn = document.getElementById('btnScrape');
@@ -612,13 +663,13 @@
       document.getElementById('statRecords').innerText = fmt(d.total_records);
       document.getElementById('statLowDeals').innerText = fmt(d.alltime_low_cnt || 0);
       document.getElementById('statFlash').innerText = fmt(d.flash_sale_cnt || 0);
-      document.getElementById('statCamps').innerText = fmt(d.campaign_cnt || 0);
     }
 
     // ── Categories ──────────────────────────────────────────────────────────
     async function loadCategories() {
       const cats = await apiFetch('/api/categories', 'data/categories.json');
       if (!cats) return;
+      children = Object.fromEntries(cats.map(c => [c.id, new Set([c.id, ...(c.children || []).map(x => x.id)])]));
       document.getElementById('categoryTree').innerHTML = cats.map(c => `
         <div class="cat-group">
           <div class="cat-item" data-cat="${c.id}" onclick="toggleCat(event, ${c.id})">
@@ -635,6 +686,7 @@
         </div>`).join('');
     }
     function toggleCat(e, id) { e.stopPropagation(); const s = document.getElementById('sub-'+id); if (s) s.classList.toggle('collapsed'); selectCat(e, id); }
+    let children = {}; // a parent category also shows what is filed under its sub-categories
     function selectCat(e, id) {
       if (e) e.stopPropagation();
       document.querySelectorAll('.cat-item').forEach(b => b.classList.remove('active'));
@@ -669,31 +721,47 @@
     }
 
     function flashCard(f) {
-      const disc = f.discount ? `<div class="disc-badge">-${f.discount}%</div>` : '';
+      if (noPhoto(f.image)) return '';
+      const disc = f.discount ? `<div class="disc-badge">-${Math.round(f.discount)}%</div>` : '';
       return `
-        <div class="flash-card" onclick="openLink('${f.url || ''}')">
-          <div class="flash-img">${disc}<img loading="lazy" src="${f.image || 'https://via.placeholder.com/200'}" alt=""></div>
+        <div class="flash-card" tabindex="0" data-item="${esc(f.item_id)}" data-url="${esc(f.url)}">
+          <div class="flash-img">${disc}<img loading="lazy" src="${esc(photo(f.image))}" data-full="${esc(f.image)}" alt=""></div>
           <div class="flash-body">
-            <div class="flash-title">${f.name}</div>
-            <div><span class="flash-price">৳${f.price ?? ''}</span>${f.original ? `<span class="flash-orig">৳${f.original}</span>` : ''}</div>
+            <div class="flash-title">${esc(f.name)}</div>
+            <div><span class="flash-price">${taka(f.price)}</span>${f.original ? `<span class="flash-orig">${taka(f.original)}</span>` : ''}</div>
+            ${f.sold ? `<div class="prod-note">${fmt(f.sold)} sold in this sale</div>` : ''}
           </div>
         </div>`;
     }
 
-    function openLink(url) { if (url) window.open(url, '_blank'); }
+    /** A tracked item opens its price graph; a flash item that is not tracked yet opens the shop. */
+    async function openCard(e) {
+      const card = e.target.closest && e.target.closest('[data-item]');
+      if (!card) return;
+      const id = card.dataset.item, list = [...card.parentElement.querySelectorAll('[data-item]')].map(c => c.dataset.item);
+      if (!allProductsCache) await loadAll();
+      const known = allProductsCache.some(p => String(p.item_id) === id);
+      if (!known && card.dataset.url) return openLink(card.dataset.url);
+      if (window.GodKit) return GodKit.open(id, card.parentElement.id === 'productsGrid' ? current.map(p => p.item_id) : list);
+      showProductHistory(id);
+    }
+
+    function openLink(url) { if (/^https?:\/\//.test(url || '')) window.open(url, '_blank', 'noopener'); }
 
     // ── Campaigns ───────────────────────────────────────────────────────────
     async function loadCampaigns(overview = false) {
       if (!campaignsCache) campaignsCache = await apiFetch('/api/campaigns', 'data/campaigns.json');
-      const camps = campaignsCache || [];
+      const last = (campaignsCache || []).reduce((a, c) => c.last_seen > a ? c.last_seen : a, '').slice(0, 10);
+      const camps = (campaignsCache || []).filter(c => (c.last_seen || '').slice(0, 10) === last); // the others are over
+      document.getElementById('statCamps').innerText = fmt(camps.length);
       const el = document.getElementById(overview ? 'overviewCamps' : 'festGrid');
       if (!camps.length) { el.innerHTML = '<div class="empty">No campaigns discovered yet.</div>'; return; }
       const subset = overview ? camps.slice(0, 12) : camps;
       el.innerHTML = subset.map(c => `
-        <div class="camp-card" onclick="openLink('${c.url || ''}')">
-          <div class="camp-badge">${c.badge || '📣'}</div>
-          <div class="camp-name">${c.name}</div>
-          <div class="camp-section">${c.section || 'campaign'}</div>
+        <div class="camp-card" onclick="openLink(this.dataset.url)" data-url="${esc(c.url)}">
+          <div class="camp-badge">${esc(c.badge || '📣')}</div>
+          <div class="camp-name">${esc(c.name)}</div>
+          <div class="camp-section">${esc(c.section || 'campaign')}</div>
         </div>`).join('');
     }
 
@@ -720,41 +788,45 @@
 
       if (!data.length) { el.innerHTML = '<div class="empty">No data available.</div>'; return; }
 
-      if (dealTab === 'drops') {
-        el.innerHTML = data.map((p, i) => rankItem(i + 1, p, p.image, p.name, `${p.category_name || ''}`, p.drop_pct + '%', 'down', '৳' + p.current_price));
-      } else if (dealTab === 'discounts') {
-        el.innerHTML = data.map((p, i) => rankItem(i + 1, p, p.image, p.name, `${p.category_name || ''}`, p.discount + '% off', 'down', '৳' + p.price));
-      } else if (dealTab === 'sellers') {
-        el.innerHTML = data.map((p, i) => rankItem(i + 1, p, p.image, p.name, `★ ${p.rating || '—'} · ${fmt(p.review_cnt)} reviews`, fmt(p.sold_cnt) + ' sold', '', '৳' + p.price));
-      } else {
-        el.innerHTML = data.map((p, i) => {
-          const cls = p.change_pct >= 0 ? 'up' : 'down';
-          const arrow = p.change_pct >= 0 ? '↑' : '↓';
-          return rankItem(i + 1, p, p.image, p.name, `${p.category_name || ''}`, arrow + ' ' + Math.abs(p.change_pct) + '%', cls, '৳' + p.current_price);
-        });
-      }
+      const show = {
+        drops: p => itemCard(p, { price: p.current_price, old: p.max_price, chg: -p.drop_pct, note: 'Highest recorded: ' + taka(p.max_price) }),
+        discounts: p => itemCard(p, { price: p.price, old: p.original, chg: -p.discount, note: 'Discount according to the shop' }),
+        sellers: p => itemCard(p, { price: p.price, note: `${fmt(p.sold_cnt)} sold · ★ ${p.rating || '—'} · ${fmt(p.review_cnt)} reviews` }),
+        movers: p => itemCard(p, { price: p.current_price, old: p.old_price, chg: p.change_pct, note: 'Seven days ago: ' + taka(p.old_price) })
+      }[dealTab];
+      el.innerHTML = data.map(show).join('');
     }
 
-    function rankItem(pos, p, img, name, meta, big, bigCls, val) {
+    /** The one product card: grid or list is only CSS. */
+    function itemCard(p, x = {}) {
+      if (noPhoto(p.image)) return '';
+      const chg = x.chg ? `${x.chg < 0 ? '▼' : '▲'} ${Math.abs(x.chg).toFixed(Math.abs(x.chg) < 10 ? 1 : 0)}%` : '';
       return `
-        <div class="rank-item" onclick="showProductHistory('${p.item_id}')">
-          <div class="rank-pos">#${pos}</div>
-          <div class="rank-img"><img loading="lazy" src="${img || 'https://via.placeholder.com/100'}" alt=""></div>
-          <div class="rank-info">
-            <div class="rank-name">${name}</div>
-            <div class="rank-meta">${meta || ''}</div>
+        <div class="product-card" tabindex="0" role="button" aria-label="${esc(p.name)}, ${taka(x.price)}. Open price graph" data-item="${esc(p.item_id)}">
+          <div class="img-container">
+            ${x.low ? '<div class="badge-low">LOWEST</div>' : ''}
+            ${chg ? `<div class="badge-chg ${x.chg > 0 ? 'up' : ''}">${chg}</div>` : ''}
+            <img loading="lazy" src="${esc(photo(p.image))}" data-full="${esc(p.image)}" alt="">
           </div>
-          <div class="rank-val">
-            ${big ? `<div class="big ${bigCls || ''}">${big}</div>` : ''}
-            <div class="rank-meta">${val || ''}</div>
+          <div class="prod-body">
+            <div>
+              <div class="prod-brand">${esc(p.brand && p.brand !== 'No Brand' ? p.brand : p.category_name || '')}</div>
+              <div class="prod-title">${esc(p.name)}</div>
+            </div>
+            <div>
+              <div class="prod-meta">
+                ${chg ? `<span class="row-chg ${x.chg > 0 ? 'up' : ''}">${chg}</span>` : ''}
+                <span class="prod-price">${taka(x.price)}</span>
+                ${x.old && x.old !== x.price ? `<span class="prod-orig">${taka(x.old)}</span>` : ''}
+              </div>
+              ${x.note ? `<div class="prod-note">${esc(x.note)}</div>` : ''}
+            </div>
           </div>
         </div>`;
     }
 
     function renderDropsInto(rows, id) {
-      const el = document.getElementById(id);
-      if (!rows.length) { el.innerHTML = '<div class="empty">No drops found.</div>'; return; }
-      el.innerHTML = rows.map((p, i) => rankItem(i + 1, p, p.image, p.name, p.category_name || '', p.drop_pct + '%', 'down', '৳' + p.current_price)).join('');
+      document.getElementById(id).innerHTML = rows.map(p => itemCard(p, { price: p.current_price, old: p.max_price, chg: -p.drop_pct })).join('') || '<div class="empty">No drops found.</div>';
     }
 
     // ── Products grid ───────────────────────────────────────────────────────
@@ -765,63 +837,45 @@
       loadProducts(currentCategory, searchValue());
     }
 
+    async function loadAll() {
+      allProductsCache = await apiFetch('/api/products', 'data/products.json') || [];
+      newestDay = allProductsCache.reduce((a, p) => (p.last_seen || '') > a ? p.last_seen : a, '');
+      return allProductsCache;
+    }
+
     async function loadProducts(catId = null, search = '') {
-      const sort = document.getElementById('sortSelect') ? document.getElementById('sortSelect').value : 'recent';
-      let url = '/api/products';
-      const params = [];
-      if (catId) params.push('category_id=' + catId);
-      if (search) params.push('search=' + encodeURIComponent(search));
-      if (isAllTimeLow) params.push('alltime_low=true');
-      params.push('limit=' + GRID_LIMIT);
-      url += '?' + params.join('&');
+      if (!allProductsCache) await loadAll();
+      const cats = catId && (children[catId] || new Set([catId])), words = search.toLowerCase().split(/\s+/).filter(Boolean);
+      const since = newestDay && new Date(Date.parse(newestDay) - 3 * 864e5).toISOString().slice(0, 10);
+      current = sortProducts(allProductsCache.filter(p =>
+        !noPhoto(p.image) && (!cats || cats.has(p.category_id)) && (!recentOnly || p.last_seen >= since) && (!isAllTimeLow || isRealLow(p) && p.last_seen >= since)
+        && words.every(w => (p.name || '').toLowerCase().includes(w))), document.getElementById('sortSelect').value);
+      document.getElementById('productCount').innerText = fmt(current.length) + ' products';
+      drawn = 0;
+      document.getElementById('productsGrid').innerHTML = current.length ? '' : '<div class="empty">No products found. Try a shorter search or another category.</div>';
+      drawMore();
+    }
 
-      let prods = await apiFetch(url, null);
-      if (!prods) {
-        if (!allProductsCache) allProductsCache = await apiFetch('/api/products', 'data/products.json') || [];
-        prods = allProductsCache.filter(p => {
-          if (catId && p.category_id !== catId) return false;
-          if (search && !(p.name || '').toLowerCase().includes(search.toLowerCase())) return false;
-          if (isAllTimeLow && !isRealLow(p)) return false;
-          return true;
-        });
-      }
+    /** Draws the next page of cards; called again whenever the end of the list comes near. */
+    function drawMore() {
+      if (drawn >= current.length) return;
+      const since = newestDay && new Date(Date.parse(newestDay) - 3 * 864e5).toISOString().slice(0, 10);
+      document.getElementById('productsGrid').insertAdjacentHTML('beforeend', current.slice(drawn, drawn + PAGE).map(p => itemCard(p, {
+        price: p.price, old: p.original, low: isRealLow(p) && p.last_seen >= since,
+        chg: p.prev_price && p.changed_at >= since ? (p.price - p.prev_price) / p.prev_price * 100 : 0,
+        note: p.last_seen < since ? 'Last seen ' + new Date(p.last_seen).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : p.unit_str || ''
+      })).join(''));
+      drawn += PAGE;
+      const end = document.getElementById('gridEnd').getBoundingClientRect();
+      if (end.width && end.top < innerHeight + 900) requestAnimationFrame(drawMore);
+    }
 
-      prods = sortProducts(prods, sort);
-      const grid = document.getElementById('productsGrid');
-      document.getElementById('productCount').innerText = fmt(prods.length) + ' products';
-
-      if (!prods.length) { grid.innerHTML = '<div class="empty">No products found.</div>'; return; }
-
-      const shown = prods.slice(0, GRID_LIMIT);
-      grid.innerHTML = shown.map(p => {
-        const isMin = isRealLow(p);
-        return `
-          <div class="product-card" onclick="showProductHistory('${p.item_id}')">
-            <div class="img-container">
-              ${isMin ? '<div class="badge-low">LOWEST</div>' : ''}
-              ${p.unit_str ? `<div class="badge-unit">${p.unit_str}</div>` : ''}
-              <img loading="lazy" src="${p.image || 'https://via.placeholder.com/200'}" alt="${p.name}">
-            </div>
-            <div class="prod-body">
-              <div>
-                <div class="prod-brand">${p.brand || p.category_name || ''}</div>
-                <div class="prod-title">${p.name}</div>
-              </div>
-              <div>
-                <div class="prod-meta">
-                  <span class="prod-price">৳${p.price}</span>
-                  ${p.original ? `<span class="prod-orig">৳${p.original}</span>` : ''}
-                  ${p.discount ? `<span class="disc-badge" style="position:static">-${p.discount}%</span>` : ''}
-                </div>
-                ${p.unit_str ? `<div class="prod-unit">Unit: ${p.unit_str}</div>` : ''}
-              </div>
-            </div>
-          </div>`;
-      }).join('');
-
-      if (prods.length > GRID_LIMIT) {
-        grid.insertAdjacentHTML('beforeend', `<div class="empty">Showing ${GRID_LIMIT} of ${fmt(prods.length)} — refine search or pick a category.</div>`);
-      }
+    function exportCsv() {
+      const cell = v => { let s = String(v ?? ''); if (/^[=+\-@\t]/.test(s) && !/^-?[\d.]+$/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+      const cols = ['item_id', 'name', 'brand', 'category_name', 'price', 'original', 'discount', 'min_price', 'max_price', 'avg_price', 'first_seen', 'last_seen', 'url'];
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['\ufeff' + [cols, ...current.map(p => cols.map(c => p[c]))].map(r => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv' }));
+      a.download = `daraz-${newestDay}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4);
     }
 
     function sortProducts(list, sort) {
@@ -929,6 +983,6 @@
       });
     }
   </script>
-<script src="god-kit.js?v=202612251958" data-store="daraz" defer></script>
+<script src="god-kit.js?v=202612301351" data-store="daraz" defer></script>
 </body>
 </html>
