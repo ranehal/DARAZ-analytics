@@ -1,15 +1,18 @@
 """
-Daraz Bangladesh Deep Scraper — Live API Scraper (Uncapped Category Scraping)
-Hits Daraz live public endpoints directly across all subcategories & pages.
-Run:  python scraper.py [--pages N] [--categories-only]
+Daraz Bangladesh price fetcher.
+
+Reads the shop's own category pages (/smartphones/ and so on), a limited number per run, slowly and one at a time.
+/catalog/ (the search box) is off limits in the shop's robots.txt, and filed items under the wrong category.
+When the shop answers with its "prove you are human" page the run ends there; the next run goes on with the pages left.
+Run:  python scraper.py [--pages N]
 """
-import re, json, time, random, hashlib, argparse, logging
+import re, html, time, random, argparse, logging
 from datetime import date
-from urllib.parse import urlencode, urljoin, urlparse, parse_qs
+from urllib.parse import urljoin
 import requests
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from db import (init_db, upsert_category, upsert_product, insert_price,
-                get_all_categories, upsert_campaign, save_flash_sale)
+import config
+from db import (init_db, upsert_product, insert_price, get_all_categories, upsert_campaign, save_flash_sale,
+                pages_by_age, mark_page)
 
 # Discovery (Scrapling-powered) is optional — the core scraper must keep
 # working even when Scrapling isn't installed (e.g. on Kaggle).
@@ -22,7 +25,6 @@ except Exception:
 
 # ── Config ───────────────────────────────────────────────────────────────────
 BASE       = "https://www.daraz.com.bd"
-CAT_API    = BASE + "/catalog/"
 HEADERS    = {
     "User-Agent":      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
     "Accept":          "application/json, text/javascript, */*; q=0.01",
@@ -32,8 +34,6 @@ HEADERS    = {
 }
 SESSION  = requests.Session()
 SESSION.headers.update(HEADERS)
-DELAY    = (0.5, 1.2)
-MAX_RETRIES = 3
 
 logging.basicConfig(level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
@@ -58,124 +58,53 @@ def parse_unit(name: str):
     unit = UNIT_CANON.get(m.group(2).lower(), m.group(2).lower())
     return unit, qty
 
-def safe_get(url, params=None, retries=MAX_RETRIES):
-    for attempt in range(retries):
+class Refused(Exception):
+    """The shop asks for proof of a human visitor, or tells us to slow down. Not to be worked around: stop."""
+
+
+def read_category(slug):
+    """(items, number of items the shop lists) of a category page, or (None, None) if there is no such page."""
+    r = SESSION.get(f"{BASE}/{slug}/", params={"ajax": "true"}, timeout=25)
+    if r.status_code in (403, 429) or "/punish" in r.text[:3000] or "x5secdata" in r.text[:3000]:
+        raise Refused(f"HTTP {r.status_code} on /{slug}/")
+    r.raise_for_status()
+    try:
+        data = r.json()
+    except ValueError:
+        return None, None  # an ordinary web page: this address is not a category
+    total = (data.get("mainInfo") or {}).get("totalResults")
+    return _extract_items_from_api(data), int(total or 0)
+
+
+def scrape_categories(max_pages):
+    """Read the category pages that waited longest. Returns (pages read, items saved)."""
+    ids = {c["slug"]: c["id"] for c in get_all_categories()}
+    ours = {page: ids[cat] for cat, pages in config.CATEGORY_PAGES.items() if cat in ids for page in pages}
+    read = saved = failed = 0
+    for slug in pages_by_age(ours)[:max_pages]:
+        if read or failed:
+            time.sleep(random.uniform(*config.PAUSE))
         try:
-            r = SESSION.get(url, params=params, timeout=20)
-            r.raise_for_status()
-            return r
+            items, total = read_category(slug)
+        except Refused as exc:
+            log.warning("Daraz wants no more visits for now (%s). Stopping after %d pages.", exc, read)
+            break
         except requests.RequestException as exc:
-            log.warning("Attempt %d failed for %s: %s", attempt+1, url, exc)
-            time.sleep(2 ** attempt + random.uniform(0, 1))
-    return None
-
-def jitter(): time.sleep(random.uniform(*DELAY))
-
-# ── Category discovery ────────────────────────────────────────────────────────
-
-def fetch_category_tree():
-    log.info("Fetching homepage category tree directly from Live API...")
-    r = safe_get(BASE + "/")
-    if not r: return []
-
-    m = re.search(r'window\.__data__\s*=\s*(\{.+?\});\s*</script>', r.text, re.DOTALL)
-    cats = []
-    if m:
-        try:
-            data = json.loads(m.group(1))
-            tree = (data.get("categoryTree") or
-                    data.get("data", {}).get("categoryTree") or
-                    data.get("pageData", {}).get("categoryTree") or [])
-            if isinstance(tree, list): cats = tree
-            log.info("Found %d top-level categories from Live API", len(cats))
-        except Exception as exc:
-            log.warning("JSON parse of __data__ failed: %s", exc)
-
-    if not cats:
-        cats = _scrape_nav_links(r.text)
-
-    return cats
-
-def _scrape_nav_links(html: str):
-    cats = []
-    seen = set()
-    for m in re.finditer(r'href="(/[a-z0-9\-]+/)"[^>]*>([^<]+)<', html):
-        path, name = m.group(1), m.group(2).strip()
-        slug = path.strip("/")
-        if slug and slug not in seen and len(slug) > 2:
-            seen.add(slug)
-            cats.append({"name": name, "url": BASE + path, "slug": slug})
-    return cats
-
-def _flatten_category_tree(tree, parent_id=None, level=0):
-    result = []
-    for node in tree:
-        name = node.get("name") or node.get("title") or ""
-        url  = node.get("url") or node.get("mUrl") or node.get("pUrl") or ""
-        slug = node.get("slug") or node.get("categorySlug") or ""
-
-        if not slug:
-            slug = urlparse(url).path.strip("/").split("/")[-1] or hashlib.md5(name.encode()).hexdigest()[:8]
-
-        if not url.startswith("http"):
-            url = urljoin(BASE, url)
-
-        cat_id = upsert_category(slug, name, parent_id=parent_id, url=url, level=level)
-        result.append((cat_id, slug, url))
-
-        children = node.get("children") or node.get("subCategories") or node.get("sub") or []
-        result.extend(_flatten_category_tree(children, parent_id=cat_id, level=level+1))
-
-    return result
-
-# ── Product listing scraper (Uncapped) ───────────────────────────────────────
-
-def scrape_category_products(cat_id: int, slug: str, url: str, max_pages: int = 100):
-    """
-    Scrape products in a category dynamically up to max_pages.
-    Daraz returns 40 items per page. (100 pages = 4,000 items per category/subcategory!)
-    """
-    log.info("Scraping Category: %s (cat_id=%d, max_pages=%d)", slug, cat_id, max_pages)
-
-    page = 1
-    total_scraped = 0
-
-    while page <= max_pages:
-        params = {
-            "ajax": "true",
-            "page": page,
-            "q": slug.replace("-", " ")
-        }
-
-        jitter()
-        r = safe_get(CAT_API, params=params)
-        if not r: break
-
-        try:
-            data = r.json()
-        except Exception:
-            items = _parse_product_html(r.text, cat_id)
-            if not items: break
-            _save_products(items, cat_id)
-            total_scraped += len(items)
-            page += 1
+            failed += 1
+            log.warning("/%s/ failed: %s", slug, exc)
+            if failed >= 5:
+                log.warning("Five pages failed, stopping.")
+                break
             continue
-
-        items = _extract_items_from_api(data)
-        if not items:
-            log.info("  Page %d — Daraz returned 0 items. Reached end of category (%d items total).", page, total_scraped)
-            break
-
-        _save_products(items, cat_id)
-        total_scraped += len(items)
-        log.info("  Page %d — saved %d items (Category cumulative total: %d)", page, len(items), total_scraped)
-
-        # Daraz sends 40 items per page; if less than 40 return, it's the last page
-        if len(items) < 40:
-            log.info("  Page %d — final page batch received (%d items). Category complete.", page, len(items))
-            break
-
-        page += 1
+        read += 1
+        mark_page(slug, total)
+        if items is None:
+            log.warning("/%s/ is not a category page any more", slug)
+            continue
+        n = _save_products(items, ours[slug])
+        saved += n
+        log.info("  %-40s %3d saved, the shop lists %s", slug, n, f"{total:,}")
+    return read, saved
 
 def _extract_items_from_api(data: dict):
     if not isinstance(data, dict): return []
@@ -193,18 +122,6 @@ def _extract_items_from_api(data: dict):
 
     return []
 
-def _parse_product_html(html: str, cat_id: int):
-    items = []
-    m = re.search(r'__Q_INITIAL_STATE__\s*=\s*(\{.+?\});\s*</script>', html, re.DOTALL)
-    if not m:
-        m = re.search(r'window\.pageData\s*=\s*(\{.+?\});\s*</script>', html, re.DOTALL)
-    if m:
-        try:
-            d = json.loads(m.group(1))
-            items = _extract_items_from_api(d)
-        except Exception: pass
-    return items
-
 def _extract_price(item):
     price_raw = (item.get("price") or item.get("rrp_price") or
                  item.get("sale_price") or item.get("salePrice") or "0")
@@ -218,14 +135,21 @@ def _extract_price(item):
     except: discount = None
     return price, orig, discount
 
+def _sold(item):
+    """'341 sold' -> 341, '1.2K sold' -> 1200"""
+    m = re.match(r"\s*([\d.,]+)\s*([KkMm]?)", str(item.get("itemSoldCntShow") or item.get("sold") or item.get("soldCount") or ""))
+    try: return int(float(m.group(1).replace(",", "")) * {"k": 1e3, "m": 1e6}.get(m.group(2).lower(), 1)) if m else None
+    except ValueError: return None
+
 def _save_products(items, cat_id: int):
+    saved = 0
     for item in items:
         try:
             item_id = str(item.get("itemId") or item.get("id") or item.get("skuId") or "")
-            name    = (item.get("name") or item.get("title") or "").strip()
+            name    = html.unescape(item.get("name") or item.get("title") or "").strip()
             if not item_id or not name: continue
 
-            brand   = item.get("brandName") or item.get("brand") or item.get("sellerName")
+            brand   = html.unescape(item.get("brandName") or item.get("brand") or item.get("sellerName") or "") or None
             url     = item.get("itemUrl") or item.get("url") or ""
             if url and not url.startswith("http"): url = urljoin("https:", url) if url.startswith("//") else urljoin(BASE, url)
             image   = (item.get("image") or item.get("mainImage") or item.get("thumbnailUrl") or "")
@@ -234,14 +158,12 @@ def _save_products(items, cat_id: int):
 
             rating     = item.get("ratingScore") or item.get("averageRating")
             review_cnt = item.get("review") or item.get("reviewCount")
-            sold_cnt   = item.get("sold") or item.get("soldCount")
+            sold_cnt   = _sold(item)
 
             try: rating     = float(rating) if rating else None
             except: rating = None
             try: review_cnt = int(review_cnt) if review_cnt else None
             except: review_cnt = None
-            try: sold_cnt   = int(str(sold_cnt).replace("+","").replace(",","")) if sold_cnt else None
-            except: sold_cnt = None
 
             price, orig, discount = _extract_price(item)
             if price <= 0: continue
@@ -250,14 +172,16 @@ def _save_products(items, cat_id: int):
                                      url=url, image=image, unit=unit, unit_qty=unit_qty)
             insert_price(prod_id, price, original=orig, discount=discount,
                          rating=rating, review_cnt=review_cnt, sold_cnt=sold_cnt)
+            saved += 1
         except Exception as exc:
             log.warning("Failed saving item %s: %s", item.get("itemId","?"), exc)
+    return saved
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 
-def run(max_pages: int = 100, categories_only: bool = False):
+def run(max_pages: int = config.PAGES_PER_RUN):
     init_db()
-    log.info("=== Daraz Live API Deep Scraper starting (Uncapped) — %s ===", date.today())
+    log.info("=== Daraz price fetcher starting — %s ===", date.today())
 
     # ── Section discovery via Scrapling (flash sales, fests, campaigns) ──
     if HAS_DISCOVERY:
@@ -280,33 +204,8 @@ def run(max_pages: int = 100, categories_only: bool = False):
     else:
         log.info("Scrapling discovery unavailable — skipping flash-sale/campaign harvest.")
 
-    tree = fetch_category_tree()
-    if tree:
-        cat_list = _flatten_category_tree(tree)
-        log.info("Loaded %d categories dynamically from Live API", len(cat_list))
-    else:
-        log.info("Loading existing categories from database...")
-        cat_list = [(c["id"], c["slug"], c["url"]) for c in get_all_categories()]
-
-    if categories_only:
-        log.info("Categories updated, exiting.")
-        _auto_export()
-        return
-
-    MAX_WORKERS = 5
-    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-        futures = {
-            executor.submit(scrape_category_products, cat_id, slug, url, max_pages): (cat_id, slug)
-            for cat_id, slug, url in cat_list
-        }
-        for future in as_completed(futures):
-            cat_id, slug = futures[future]
-            try:
-                future.result()
-            except Exception as exc:
-                log.warning("Category %s live fetch error: %s", slug, exc)
-
-    log.info("=== Live API Scrape complete ===")
+    read, saved = scrape_categories(max_pages)
+    log.info("=== Done: %d category pages read, %d items saved ===", read, saved)
     _auto_export()
 
 
@@ -320,8 +219,7 @@ def _auto_export():
         log.warning("Failed to auto-export static data: %s", exc)
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description="Daraz Live API Price Scraper")
-    ap.add_argument("--pages",           type=int, default=100, help="Max pages per category (default: 100 = 4,000 items/cat)")
-    ap.add_argument("--categories-only", action="store_true", help="Only refresh category tree")
+    ap = argparse.ArgumentParser(description="Daraz price fetcher")
+    ap.add_argument("--pages", type=int, default=config.PAGES_PER_RUN, help="category pages to read (default: %(default)s)")
     args = ap.parse_args()
-    run(max_pages=args.pages, categories_only=args.categories_only)
+    run(max_pages=args.pages)

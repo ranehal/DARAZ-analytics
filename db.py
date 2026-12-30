@@ -70,6 +70,12 @@ CREATE TABLE IF NOT EXISTS flash_sales (
 );
 CREATE INDEX IF NOT EXISTS idx_fs_item   ON flash_sales(item_id);
 CREATE INDEX IF NOT EXISTS idx_fs_scrape ON flash_sales(scraped_at);
+
+CREATE TABLE IF NOT EXISTS category_pages (
+    slug     TEXT PRIMARY KEY,
+    listed   INTEGER,
+    read_at  DATETIME
+);
 """
 
 @contextlib.contextmanager
@@ -148,8 +154,7 @@ def get_products(category_id=None, limit=0, offset=0, search=None, alltime_low=F
             LEFT JOIN (
                 SELECT product_id, price, original, discount, rating, review_cnt,
                        sold_cnt, in_stock, scraped_at
-                FROM price_history
-                WHERE id IN (SELECT MAX(id) FROM price_history GROUP BY product_id)
+                FROM (SELECT *, MAX(id) FROM price_history GROUP BY product_id)
             ) ph ON ph.product_id = p.id
             LEFT JOIN (
                 SELECT product_id, MIN(price) as min_price, MAX(price) as max_price, AVG(price) as avg_price
@@ -175,11 +180,36 @@ def get_products(category_id=None, limit=0, offset=0, search=None, alltime_low=F
 
 def insert_price(product_id, price, original=None, discount=None, rating=None,
                  review_cnt=None, sold_cnt=None, in_stock=1):
+    """Store a price. While it stays the same only its last day moves on: one row for the first day, one for the latest.
+
+    GitHub refuses files over 100 MB, and three quarters of the old rows repeated the price before them.
+    """
     with get_conn() as conn:
+        last = conn.execute("SELECT id, price, original FROM price_history WHERE product_id=? "
+                            "ORDER BY scraped_at DESC, id DESC LIMIT 2", (product_id,)).fetchall()
+        if len(last) == 2 and all(r["price"] == price and r["original"] == original for r in last):
+            conn.execute("UPDATE price_history SET discount=?, rating=?, review_cnt=?, sold_cnt=?, in_stock=?, "
+                         "scraped_at=CURRENT_TIMESTAMP WHERE id=?",
+                         (discount, rating, review_cnt, sold_cnt, in_stock, last[0]["id"]))
+            return
         conn.execute("""
             INSERT INTO price_history(product_id,price,original,discount,rating,review_cnt,sold_cnt,in_stock)
             VALUES(?,?,?,?,?,?,?,?)
         """, (product_id, price, original, discount, rating, review_cnt, sold_cnt, in_stock))
+
+# ── Which category page was read when ─────────────────────────────────────────
+
+def pages_by_age(slugs):
+    """The given category pages, never read first, then the longest ago."""
+    with get_conn() as conn:
+        seen = dict(conn.execute("SELECT slug, read_at FROM category_pages").fetchall())
+    return sorted(slugs, key=lambda s: seen.get(s) or "")
+
+def mark_page(slug, listed=None):
+    """Remember that a page was read and how many items the shop lists there (None: the page does not exist)."""
+    with get_conn() as conn:
+        conn.execute("INSERT INTO category_pages(slug,listed,read_at) VALUES(?,?,CURRENT_TIMESTAMP) "
+                     "ON CONFLICT(slug) DO UPDATE SET listed=excluded.listed, read_at=excluded.read_at", (slug, listed))
 
 def get_price_history(item_id, days=180):
     with get_conn() as conn:
@@ -217,8 +247,7 @@ def get_dashboard_stats():
             SELECT COUNT(DISTINCT p.id)
             FROM products p
             JOIN (
-                SELECT product_id, price FROM price_history
-                WHERE id IN (SELECT MAX(id) FROM price_history GROUP BY product_id)
+                SELECT product_id, price FROM (SELECT *, MAX(id) FROM price_history GROUP BY product_id)
             ) ph ON ph.product_id = p.id
             JOIN (
                 SELECT product_id, MIN(price) as min_price, MAX(price) as max_price FROM price_history GROUP BY product_id
@@ -292,8 +321,7 @@ def get_price_drops(limit=50, min_pct=1.0):
                    ROUND((stats.max_price - cur.price) / stats.max_price * 100.0, 1) AS drop_pct
             FROM products p
             JOIN (
-                SELECT product_id, price FROM price_history
-                WHERE id IN (SELECT MAX(id) FROM price_history GROUP BY product_id)
+                SELECT product_id, price FROM (SELECT *, MAX(id) FROM price_history GROUP BY product_id)
             ) cur ON cur.product_id = p.id
             JOIN (
                 SELECT product_id, MIN(price) AS min_price, MAX(price) AS max_price
@@ -316,8 +344,7 @@ def get_top_discounts(limit=50):
                    ph.price, ph.original, ph.discount
             FROM products p
             JOIN (
-                SELECT product_id, price, original, discount FROM price_history
-                WHERE id IN (SELECT MAX(id) FROM price_history GROUP BY product_id)
+                SELECT product_id, price, original, discount FROM (SELECT *, MAX(id) FROM price_history GROUP BY product_id)
             ) ph ON ph.product_id = p.id
             LEFT JOIN categories c ON c.id = p.category_id
             WHERE ph.discount IS NOT NULL AND ph.discount > 0
@@ -335,8 +362,7 @@ def get_top_sellers(limit=50):
                    ph.price, ph.rating, ph.review_cnt, ph.sold_cnt
             FROM products p
             JOIN (
-                SELECT product_id, price, rating, review_cnt, sold_cnt FROM price_history
-                WHERE id IN (SELECT MAX(id) FROM price_history GROUP BY product_id)
+                SELECT product_id, price, rating, review_cnt, sold_cnt FROM (SELECT *, MAX(id) FROM price_history GROUP BY product_id)
             ) ph ON ph.product_id = p.id
             LEFT JOIN categories c ON c.id = p.category_id
             WHERE ph.sold_cnt IS NOT NULL
@@ -368,9 +394,8 @@ def get_discount_distribution():
                 SUM(CASE WHEN discount >= 25 AND discount < 50 THEN 1 ELSE 0 END) AS d25_50,
                 SUM(CASE WHEN discount >= 50 AND discount < 75 THEN 1 ELSE 0 END) AS d50_75,
                 SUM(CASE WHEN discount >= 75 THEN 1 ELSE 0 END) AS d75_100
-            FROM price_history
-            WHERE id IN (SELECT MAX(id) FROM price_history GROUP BY product_id)
-              AND discount IS NOT NULL
+            FROM (SELECT *, MAX(id) FROM price_history GROUP BY product_id)
+              WHERE discount IS NOT NULL
         """).fetchone()
         return dict(rows) if rows else {}
 
@@ -379,13 +404,10 @@ def get_price_change_leaders(days=7, limit=50):
     with get_conn() as conn:
         rows = conn.execute("""
             WITH latest AS (
-                SELECT product_id, price, scraped_at FROM price_history
-                WHERE id IN (SELECT MAX(id) FROM price_history GROUP BY product_id)
+                SELECT product_id, price, scraped_at FROM (SELECT *, MAX(id) FROM price_history GROUP BY product_id)
             ),
             earliest AS (
-                SELECT product_id, price FROM price_history
-                WHERE scraped_at <= datetime('now', ?)
-                  AND id IN (SELECT MIN(id) FROM price_history WHERE scraped_at <= datetime('now', ?) GROUP BY product_id)
+                SELECT product_id, price FROM (SELECT *, MIN(id) FROM price_history WHERE scraped_at <= datetime('now', ?) GROUP BY product_id)
             )
             SELECT p.item_id, p.name, p.brand, p.image, c.name AS category_name,
                    l.price AS current_price, e.price AS old_price,
@@ -397,7 +419,7 @@ def get_price_change_leaders(days=7, limit=50):
             WHERE e.price > 0
             ORDER BY change_pct DESC
             LIMIT ?
-        """, (f"-{days} days", f"-{days} days", limit)).fetchall()
+        """, (f"-{days} days", limit)).fetchall()
         return [dict(r) for r in rows]
 
 if __name__ == "__main__":
