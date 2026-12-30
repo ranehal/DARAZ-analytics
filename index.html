@@ -330,6 +330,8 @@
     .seg { display: flex; margin-left: auto; } .seg .btn { border-radius: 0; } .seg .btn:first-child { border-radius: var(--r-ctl) 0 0 var(--r-ctl); } .seg .btn:last-child { border-radius: 0 var(--r-ctl) var(--r-ctl) 0; border-left: 0; }
     .product-card { content-visibility: auto; contain-intrinsic-size: auto 300px; }
     .badge-chg { position: absolute; top: 8px; right: 8px; z-index: 1; border-radius: 3px; padding: 0.15rem 0.42rem; font: 700 var(--fs-xs)/1.35 var(--mono); background: #1c3a1a; color: #a9f0a4; } .badge-chg.up { background: #4a1712; color: #ffb5a6; }
+    .prod-offers { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.4rem; }
+    .prod-offers span { font-size: 0.68rem; line-height: 1; padding: 0.25rem 0.4rem; border-radius: 4px; border: 1px solid var(--border, rgba(255,255,255,0.14)); color: var(--muted); white-space: nowrap; }
     .prod-note { font-size: var(--fs-xs); color: var(--muted); margin-top: 0.35rem; }
     [data-layout=list] .products-grid { grid-template-columns: 1fr; gap: 0.5rem; }
     [data-layout=list] .products-grid:empty { -webkit-mask-size: 100% 76px; mask-size: 100% 76px; }
@@ -503,6 +505,7 @@
             <option value="rating_desc">Rating: High → Low</option>
           </select>
           <button class="btn" id="btnAlltimeLow2">🔥 All-Time Lows</button>
+          <select class="select-box" id="offerSelect" aria-label="Offer" hidden onchange="loadProducts(currentCategory, searchValue())"></select>
           <button class="btn" id="btnRecent" title="Only items the shop still listed in the last 3 days of tracking">🕒 Listed now</button>
           <span class="section-sub" id="productCount"></span>
           <div class="seg" role="group" aria-label="Layout"><button class="btn" type="button" data-layout="grid">▦ Grid</button><button class="btn" type="button" data-layout="list">☰ List</button></div>
@@ -820,6 +823,7 @@
                 ${x.old && x.old !== x.price ? `<span class="prod-orig">${taka(x.old)}</span>` : ''}
               </div>
               ${x.note ? `<div class="prod-note">${esc(x.note)}</div>` : ''}
+              ${p.offers ? `<div class="prod-offers">${p.offers.split(',').map(o => `<span>${esc(o)}</span>`).join('')}</div>` : ''}
             </div>
           </div>
         </div>`;
@@ -840,15 +844,19 @@
     async function loadAll() {
       allProductsCache = await apiFetch('/api/products', 'data/products.json') || [];
       newestDay = allProductsCache.reduce((a, p) => (p.last_seen || '') > a ? p.last_seen : a, '');
+      // The offer list shows only offers that some listed item has
+      const offers = [...new Set(allProductsCache.flatMap(p => p.offers ? p.offers.split(',') : []))].sort(), pick = document.getElementById('offerSelect');
+      pick.hidden = !offers.length; pick.innerHTML = '<option value="">Any offer</option>' + offers.map(o => `<option>${esc(o)}</option>`).join('');
       return allProductsCache;
     }
 
     async function loadProducts(catId = null, search = '') {
       if (!allProductsCache) await loadAll();
       const cats = catId && (children[catId] || new Set([catId])), words = search.toLowerCase().split(/\s+/).filter(Boolean);
-      const since = newestDay && new Date(Date.parse(newestDay) - 3 * 864e5).toISOString().slice(0, 10);
+      const since = newestDay && new Date(Date.parse(newestDay) - 3 * 864e5).toISOString().slice(0, 10), offer = document.getElementById('offerSelect').value;
       current = sortProducts(allProductsCache.filter(p =>
         !noPhoto(p.image) && (!cats || cats.has(p.category_id)) && (!recentOnly || p.last_seen >= since) && (!isAllTimeLow || isRealLow(p) && p.last_seen >= since)
+        && (!offer || p.last_seen >= since && (p.offers || '').split(',').includes(offer))
         && words.every(w => (p.name || '').toLowerCase().includes(w))), document.getElementById('sortSelect').value);
       document.getElementById('productCount').innerText = fmt(current.length) + ' products';
       drawn = 0;

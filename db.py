@@ -94,6 +94,8 @@ def get_conn():
 def init_db():
     with get_conn() as conn:
         conn.executescript(SCHEMA)
+        if "offers" not in [r["name"] for r in conn.execute("PRAGMA table_info(products)")]:
+            conn.execute("ALTER TABLE products ADD COLUMN offers TEXT")
 
 # ── Categories ────────────────────────────────────────────────────────────────
 
@@ -121,17 +123,17 @@ def get_all_categories():
 
 # ── Products ─────────────────────────────────────────────────────────────────
 
-def upsert_product(item_id, name, brand=None, category_id=None, url=None, image=None, unit=None, unit_qty=None):
+def upsert_product(item_id, name, brand=None, category_id=None, url=None, image=None, unit=None, unit_qty=None, offers=None):
     with get_conn() as conn:
         conn.execute("""
-            INSERT INTO products(item_id,name,brand,category_id,url,image,unit,unit_qty)
-            VALUES(?,?,?,?,?,?,?,?)
+            INSERT INTO products(item_id,name,brand,category_id,url,image,unit,unit_qty,offers)
+            VALUES(?,?,?,?,?,?,?,?,?)
             ON CONFLICT(item_id) DO UPDATE SET
                 name=excluded.name, brand=excluded.brand,
                 category_id=excluded.category_id, url=excluded.url,
                 image=excluded.image, unit=excluded.unit,
-                unit_qty=excluded.unit_qty, updated_at=CURRENT_TIMESTAMP
-        """, (item_id, name, brand, category_id, url, image, unit, unit_qty))
+                unit_qty=excluded.unit_qty, offers=excluded.offers, updated_at=CURRENT_TIMESTAMP
+        """, (item_id, name, brand, category_id, url, image, unit, unit_qty, offers))
         return conn.execute("SELECT id FROM products WHERE item_id=?", (item_id,)).fetchone()[0]
 
 def get_products(category_id=None, limit=0, offset=0, search=None, alltime_low=False):
@@ -179,23 +181,26 @@ def get_products(category_id=None, limit=0, offset=0, search=None, alltime_low=F
 # ── Price History ─────────────────────────────────────────────────────────────
 
 def insert_price(product_id, price, original=None, discount=None, rating=None,
-                 review_cnt=None, sold_cnt=None, in_stock=1):
+                 review_cnt=None, sold_cnt=None, in_stock=1, at=None):
     """Store a price. While it stays the same only its last day moves on: one row for the first day, one for the latest.
 
+    at: when the price was seen (UTC), if not now. Prices older than the newest one we have are left out.
     GitHub refuses files over 100 MB, and three quarters of the old rows repeated the price before them.
     """
     with get_conn() as conn:
-        last = conn.execute("SELECT id, price, original FROM price_history WHERE product_id=? "
+        last = conn.execute("SELECT id, price, original, scraped_at FROM price_history WHERE product_id=? "
                             "ORDER BY scraped_at DESC, id DESC LIMIT 2", (product_id,)).fetchall()
+        if at and last and last[0]["scraped_at"] >= at:
+            return
         if len(last) == 2 and all(r["price"] == price and r["original"] == original for r in last):
             conn.execute("UPDATE price_history SET discount=?, rating=?, review_cnt=?, sold_cnt=?, in_stock=?, "
-                         "scraped_at=CURRENT_TIMESTAMP WHERE id=?",
-                         (discount, rating, review_cnt, sold_cnt, in_stock, last[0]["id"]))
+                         "scraped_at=COALESCE(?,CURRENT_TIMESTAMP) WHERE id=?",
+                         (discount, rating, review_cnt, sold_cnt, in_stock, at, last[0]["id"]))
             return
         conn.execute("""
-            INSERT INTO price_history(product_id,price,original,discount,rating,review_cnt,sold_cnt,in_stock)
-            VALUES(?,?,?,?,?,?,?,?)
-        """, (product_id, price, original, discount, rating, review_cnt, sold_cnt, in_stock))
+            INSERT INTO price_history(product_id,price,original,discount,rating,review_cnt,sold_cnt,in_stock,scraped_at)
+            VALUES(?,?,?,?,?,?,?,?,COALESCE(?,CURRENT_TIMESTAMP))
+        """, (product_id, price, original, discount, rating, review_cnt, sold_cnt, in_stock, at))
 
 # ── Which category page was read when ─────────────────────────────────────────
 
@@ -204,6 +209,10 @@ def pages_by_age(slugs):
     with get_conn() as conn:
         seen = dict(conn.execute("SELECT slug, read_at FROM category_pages").fetchall())
     return sorted(slugs, key=lambda s: seen.get(s) or "")
+
+def page_was_read(slug):
+    with get_conn() as conn:
+        return conn.execute("SELECT 1 FROM category_pages WHERE slug=?", (slug,)).fetchone() is not None
 
 def mark_page(slug, listed=None):
     """Remember that a page was read and how many items the shop lists there (None: the page does not exist)."""
@@ -291,12 +300,12 @@ def get_campaigns(section=None):
 # ── Flash Sales ───────────────────────────────────────────────────────────────
 
 def save_flash_sale(item_id, name=None, image=None, url=None,
-                    price=None, original=None, discount=None, sold=None):
+                    price=None, original=None, discount=None, sold=None, at=None):
     with get_conn() as conn:
         conn.execute("""
-            INSERT INTO flash_sales(item_id,name,image,url,price,original,discount,sold)
-            VALUES(?,?,?,?,?,?,?,?)
-        """, (item_id, name, image, url, price, original, discount, sold))
+            INSERT INTO flash_sales(item_id,name,image,url,price,original,discount,sold,scraped_at)
+            VALUES(?,?,?,?,?,?,?,?,COALESCE(?,CURRENT_TIMESTAMP))
+        """, (item_id, name, image, url, price, original, discount, sold, at))
 
 def get_flash_sales(limit=100):
     with get_conn() as conn:

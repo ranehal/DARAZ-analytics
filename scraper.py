@@ -6,13 +6,13 @@ Reads the shop's own category pages (/smartphones/ and so on), a limited number 
 When the shop answers with its "prove you are human" page the run ends there; the next run goes on with the pages left.
 Run:  python scraper.py [--pages N]
 """
-import re, html, time, random, argparse, logging
+import re, html, json, os, time, random, argparse, logging
 from datetime import date
 from urllib.parse import urljoin
 import requests
 import config
 from db import (init_db, upsert_product, insert_price, get_all_categories, upsert_campaign, save_flash_sale,
-                pages_by_age, mark_page)
+                pages_by_age, mark_page, page_was_read)
 
 # Discovery (Scrapling-powered) is optional — the core scraper must keep
 # working even when Scrapling isn't installed (e.g. on Kaggle).
@@ -141,7 +141,15 @@ def _sold(item):
     try: return int(float(m.group(1).replace(",", "")) * {"k": 1e3, "m": 1e6}.get(m.group(2).lower(), 1)) if m else None
     except ValueError: return None
 
-def _save_products(items, cat_id: int):
+OFFERS = {"FreeshippingAndVoucherMax": ("Free delivery", "Voucher"), "voucherMax": ("Voucher",), "lazMall": ("DarazMall",),
+          "coins": ("Coins",), "lowestPrice": ("Best price",), "choice": ("Choice",), "campaign": ("Campaign",)}
+
+def _offers(item):
+    """The badges the shop puts on an item, in plain words: 'Free delivery,Voucher'"""
+    found = [o for i in item.get("icons") or [] for o in OFFERS.get(i.get("bizType"), ())]
+    return ",".join(dict.fromkeys(found)) or None
+
+def _save_products(items, cat_id: int, at=None):
     saved = 0
     for item in items:
         try:
@@ -152,6 +160,7 @@ def _save_products(items, cat_id: int):
             brand   = html.unescape(item.get("brandName") or item.get("brand") or item.get("sellerName") or "") or None
             url     = item.get("itemUrl") or item.get("url") or ""
             if url and not url.startswith("http"): url = urljoin("https:", url) if url.startswith("//") else urljoin(BASE, url)
+            url     = url.split("?")[0]  # the rest is tracking, in the app even the visitor's IP address
             image   = (item.get("image") or item.get("mainImage") or item.get("thumbnailUrl") or "")
 
             unit, unit_qty = parse_unit(name)
@@ -169,13 +178,32 @@ def _save_products(items, cat_id: int):
             if price <= 0: continue
 
             prod_id = upsert_product(item_id, name, brand=brand, category_id=cat_id,
-                                     url=url, image=image, unit=unit, unit_qty=unit_qty)
+                                     url=url, image=image, unit=unit, unit_qty=unit_qty, offers=_offers(item))
             insert_price(prod_id, price, original=orig, discount=discount,
-                         rating=rating, review_cnt=review_cnt, sold_cnt=sold_cnt)
+                         rating=rating, review_cnt=review_cnt, sold_cnt=sold_cnt,
+                         in_stock=0 if item.get("inStock") is False else 1, at=at)
             saved += 1
         except Exception as exc:
             log.warning("Failed saving item %s: %s", item.get("itemId","?"), exc)
     return saved
+
+def import_app_feed(path=os.path.join(config.DATA_DIR, "app_feed.json")):
+    """Items seen while browsing the Daraz app on a phone (launch/dz_feed.py): {"seen_at", "items": {our category: [...]}, "flash": [...]}.
+    Read once."""
+    if not os.path.exists(path):
+        return 0
+    with open(path, encoding="utf-8") as f:
+        feed = json.load(f)
+    name = "app " + feed["seen_at"]
+    if page_was_read(name):
+        return 0
+    ids = {c["slug"]: c["id"] for c in get_all_categories()}
+    n = sum(_save_products(items, ids[slug], at=feed["seen_at"]) for slug, items in feed["items"].items() if slug in ids)
+    for f in feed.get("flash", []):
+        save_flash_sale(**f, at=feed["seen_at"])
+    mark_page(name, n)
+    log.info("App feed of %s: %d items", feed["seen_at"], n)
+    return n
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 
@@ -204,6 +232,7 @@ def run(max_pages: int = config.PAGES_PER_RUN):
     else:
         log.info("Scrapling discovery unavailable — skipping flash-sale/campaign harvest.")
 
+    import_app_feed()
     read, saved = scrape_categories(max_pages)
     log.info("=== Done: %d category pages read, %d items saved ===", read, saved)
     _auto_export()
