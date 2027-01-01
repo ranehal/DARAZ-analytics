@@ -10,7 +10,8 @@
     "unit": null,
     "unit_qty": null,
     "created_at": "2026-11-28 00:45:48",
-    "updated_at": "2026-12-29 00:54:27"
+    "updated_at": "2027-01-01 12:51:14",
+    "offers": "Coins,Choice"
   },
   "history": [
     {
@@ -172,15 +173,25 @@
       "sold_cnt": null,
       "in_stock": 1,
       "scraped_at": "2026-12-29 00:54:27"
+    },
+    {
+      "price": 35600.0,
+      "original": 80908.0,
+      "discount": 56.0,
+      "rating": 5.0,
+      "review_cnt": 10,
+      "sold_cnt": 2600,
+      "in_stock": 1,
+      "scraped_at": "2027-01-01 12:51:15"
     }
   ],
   "unit_history": [],
   "stats": {
     "min_price": 33448.0,
-    "max_price": 35406.0,
-    "avg_price": 34641.944444444445,
-    "data_points": 18,
+    "max_price": 35600.0,
+    "avg_price": 34692.36842105263,
+    "data_points": 19,
     "first_seen": "2026-11-28 00:45:48",
-    "last_seen": "2026-12-29 00:54:27"
+    "last_seen": "2027-01-01 12:51:15"
   }
 }

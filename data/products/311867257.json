@@ -10,7 +10,8 @@
     "unit": "kg",
     "unit_qty": 1.0,
     "created_at": "2026-08-02 21:24:12",
-    "updated_at": "2026-08-02 21:24:12"
+    "updated_at": "2027-01-01 12:46:54",
+    "offers": "Free delivery,Voucher,DarazMall,Campaign"
   },
   "history": [
     {
@@ -22,6 +23,26 @@
       "sold_cnt": null,
       "in_stock": 1,
       "scraped_at": "2026-08-02 21:24:12"
+    },
+    {
+      "price": 160.0,
+      "original": 170.0,
+      "discount": 6.0,
+      "rating": 4.083333333333333,
+      "review_cnt": 24,
+      "sold_cnt": 403,
+      "in_stock": 1,
+      "scraped_at": "2026-12-30 15:35:36"
+    },
+    {
+      "price": 160.0,
+      "original": 170.0,
+      "discount": 6.0,
+      "rating": 4.083333333333333,
+      "review_cnt": 24,
+      "sold_cnt": 407,
+      "in_stock": 1,
+      "scraped_at": "2027-01-01 12:46:54"
     }
   ],
   "unit_history": [
@@ -29,14 +50,24 @@
       "scraped_at": "2026-08-02 21:24:12",
       "unit_price": 170.0,
       "unit": "kg"
+    },
+    {
+      "scraped_at": "2026-12-30 15:35:36",
+      "unit_price": 160.0,
+      "unit": "kg"
+    },
+    {
+      "scraped_at": "2027-01-01 12:46:54",
+      "unit_price": 160.0,
+      "unit": "kg"
     }
   ],
   "stats": {
-    "min_price": 170.0,
+    "min_price": 160.0,
     "max_price": 170.0,
-    "avg_price": 170.0,
-    "data_points": 1,
+    "avg_price": 163.33333333333334,
+    "data_points": 3,
     "first_seen": "2026-08-02 21:24:12",
-    "last_seen": "2026-08-02 21:24:12"
+    "last_seen": "2027-01-01 12:46:54"
   }
 }
